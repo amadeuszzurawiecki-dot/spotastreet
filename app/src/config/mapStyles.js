@@ -50,6 +50,7 @@ export const MAP_STYLES = [
     id: 'satellite',
     name: 'Satelitarna',
     description: 'Zdjęcia satelitarne bez nazw ulic',
+    // Esri World Imagery provides satellite tiles without road labels for fair gameplay
     style: {
       version: 8,
       sources: {
