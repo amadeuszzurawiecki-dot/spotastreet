@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  fetchAllCloudProfiles,
+  fetchAllCloudProfilesDetailed,
   fetchDailyChallenges,
   resetUserChallengeAttempt,
   updateUserPremiumStatus,
@@ -21,14 +21,16 @@ export function useAdminUsers(user, setActionStatus) {
 
   const loadProfiles = async () => {
     setLoading(true);
-    const profiles = await fetchAllCloudProfiles();
-    if (profiles === null) {
+    const result = await fetchAllCloudProfilesDetailed();
+    if (!result.ok) {
       setActionStatus?.({
         type: 'error',
-        message: 'Nie udało się pobrać listy użytkowników z Firestore. Sprawdź połączenie i uprawnienia.',
+        message: `Nie udało się pobrać listy użytkowników z Firestore (${result.code}: ${result.message}).`,
       });
+      setCloudProfiles([]);
+    } else {
+      setCloudProfiles(result.users || []);
     }
-    setCloudProfiles(profiles || []);
     setLoading(false);
   };
 

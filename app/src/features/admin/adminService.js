@@ -1,5 +1,6 @@
 export {
   fetchAllCloudProfiles,
+  fetchAllCloudProfilesDetailed,
   fetchAdminDashboardMetrics,
   saveDailyChallenge,
   fetchDailyChallenges,

@@ -8,7 +8,7 @@ import {
   signOut as firebaseSignOut 
 } from 'firebase/auth';
 import { 
-  getFirestore, 
+  initializeFirestore,
   doc, 
   setDoc, 
   getDoc, 
@@ -33,7 +33,9 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+export const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+});
 export const LEGACY_USER_CREATED_AT = '2026-07-01T00:00:00.000Z';
 
 // Exporting additional Firestore functions for use in real-time matchmaking & gameplay
@@ -219,21 +221,25 @@ export async function saveDailyChallenge(challenge) {
   }
 }
 
-function withTimeout(promise, timeoutMs = 2000) {
+function withTimeout(promise, timeoutMs = 5000) {
   return Promise.race([
     promise,
     new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), timeoutMs))
   ]);
 }
 
-async function withRetry(operation, retries = 3, delayMs = 300, timeoutMs = 2000) {
+async function withRetry(operation, retries = 3, delayMs = 300, timeoutMs = 5000) {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
-      const currentTimeout = timeoutMs + (attempt - 1) * 500;
+      const currentTimeout = timeoutMs + (attempt - 1) * 1500;
       return await withTimeout(operation(), currentTimeout);
     } catch (error) {
-      console.warn(`Firestore attempt ${attempt} failed: ${error.message}`);
-      if (attempt === retries) {
+      console.warn(`Firestore attempt ${attempt} failed:`, error.code || '', error.message);
+      if (
+        error?.code === 'permission-denied'
+        || error?.code === 'unauthenticated'
+        || attempt === retries
+      ) {
         throw error;
       }
       await new Promise(resolve => setTimeout(resolve, delayMs));
@@ -259,9 +265,9 @@ export async function fetchDailyChallenges() {
 }
 
 /**
- * Fetch all global user profiles registered across all devices
+ * Fetch all global user profiles registered across all devices (with error details)
  */
-export async function fetchAllCloudProfiles() {
+export async function fetchAllCloudProfilesDetailed() {
   try {
     const querySnapshot = await withRetry(() => getDocs(collection(db, "users")));
     const users = [];
@@ -284,11 +290,19 @@ export async function fetchAllCloudProfiles() {
     if (backfillWrites.length > 0) {
       await Promise.allSettled(backfillWrites);
     }
-    return users;
+    return { ok: true, users };
   } catch (e) {
-    console.warn('Firestore fetchAllCloudProfiles error/timeout after retries:', e.message);
-    return null;
+    console.warn('Firestore fetchAllCloudProfiles error/timeout after retries:', e.code || '', e.message);
+    return { ok: false, code: e.code || 'unknown', message: e.message || 'Nieznany błąd Firestore.' };
   }
+}
+
+/**
+ * Fetch all global user profiles registered across all devices
+ */
+export async function fetchAllCloudProfiles() {
+  const result = await fetchAllCloudProfilesDetailed();
+  return result.ok ? result.users : null;
 }
 
 export async function fetchAdminDashboardMetrics() {
