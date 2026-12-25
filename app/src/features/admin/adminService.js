@@ -6,5 +6,6 @@ export {
   deleteDailyChallenge,
   updateUserPremiumStatus,
   updateUserProfileByEmail,
+  updateUserProfileByEmailDetailed,
   resetUserChallengeAttempt,
 } from '../../config/firebase';

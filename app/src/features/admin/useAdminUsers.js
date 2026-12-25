@@ -4,7 +4,7 @@ import {
   fetchDailyChallenges,
   resetUserChallengeAttempt,
   updateUserPremiumStatus,
-  updateUserProfileByEmail,
+  updateUserProfileByEmailDetailed,
 } from './adminService';
 import { AVATARS } from '../../data/avatars';
 import { maskEmail } from '../../utils/privacy';
@@ -92,25 +92,33 @@ export function useAdminUsers(user, setActionStatus) {
   };
 
   const handleSaveUserProfile = async () => {
-    if (!userDraft?.email) return;
+    if (!userDraft?.email && !editingUser?.docId) return;
     const fields = {
       name: userDraft.name.trim() || 'Użytkownik Spotastreet',
       town: userDraft.town.trim() || 'Legnica',
       avatarId: userDraft.avatarId,
-      customAvatar: userDraft.customAvatar || null,
       hideEmail: !!userDraft.hideEmail,
       isPremium: !!userDraft.isPremium,
     };
 
+    const nextAvatar = userDraft.customAvatar || null;
+    const prevAvatar = editingUser?.customAvatar || null;
+    if (nextAvatar !== prevAvatar) {
+      fields.customAvatar = nextAvatar;
+    }
+
     setActionStatus({ type: 'info', message: `Zapisywanie profilu ${maskEmail(userDraft.email)}...` });
-    const ok = await updateUserProfileByEmail(userDraft.email, fields, editingUser?.docId || null);
-    if (ok) {
+    const result = await updateUserProfileByEmailDetailed(userDraft.email, fields, editingUser?.docId || null);
+    if (result.ok) {
       patchActiveLocalUser(userDraft.email, fields);
       await loadProfiles();
       closeUserEditor();
       setActionStatus({ type: 'success', message: 'Profil użytkownika został zaktualizowany.' });
     } else {
-      setActionStatus({ type: 'error', message: 'Nie udało się zapisać zmian profilu.' });
+      setActionStatus({
+        type: 'error',
+        message: `Nie udało się zapisać zmian profilu (${result.code}: ${result.message}).`,
+      });
     }
   };
 

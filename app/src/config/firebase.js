@@ -71,7 +71,9 @@ export async function refreshCurrentUserClaims() {
 
 async function currentUserIsAdmin() {
   const claims = await getCurrentUserClaims(false);
-  return claims.admin === true;
+  if (claims.admin === true) return true;
+  const refreshedClaims = await getCurrentUserClaims(true);
+  return refreshedClaims.admin === true;
 }
 
 function currentUserOwnsEmail(email) {
@@ -343,22 +345,37 @@ export async function updateUserAvatar(email, avatarId) {
 }
 
 /**
- * Update arbitrary editable profile fields from the admin panel
+ * Update arbitrary editable profile fields from the admin panel (with error details)
  */
-export async function updateUserProfileByEmail(email, fields, docId = null) {
-  if ((!email && !docId) || !fields || typeof fields !== 'object') return false;
+export async function updateUserProfileByEmailDetailed(email, fields, docId = null) {
+  if ((!email && !docId) || !fields || typeof fields !== 'object') {
+    return { ok: false, code: 'invalid-input', message: 'Brak emaila lub danych profilu.' };
+  }
+  if (!auth.currentUser) {
+    return { ok: false, code: 'unauthenticated', message: 'Brak aktywnej sesji Firebase Auth.' };
+  }
   try {
-    if (!(await currentUserIsAdmin())) return false;
+    if (!(await currentUserIsAdmin())) {
+      return { ok: false, code: 'not-admin', message: 'Konto nie ma claim admin=true w tokenie.' };
+    }
     const targetDocId = resolveUserDocId(email, docId);
     await setDoc(doc(db, "users", targetDocId), {
       ...fields,
       updatedAt: new Date().toISOString()
     }, { merge: true });
-    return true;
+    return { ok: true, id: targetDocId };
   } catch (e) {
     console.warn('Firestore updateUserProfileByEmail error:', e.code || '', e.message);
-    return false;
+    return { ok: false, code: e.code || 'unknown', message: e.message || 'Nieznany błąd Firestore.' };
   }
+}
+
+/**
+ * Update arbitrary editable profile fields from the admin panel
+ */
+export async function updateUserProfileByEmail(email, fields, docId = null) {
+  const result = await updateUserProfileByEmailDetailed(email, fields, docId);
+  return result.ok;
 }
 
 /**
