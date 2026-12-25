@@ -43,6 +43,13 @@
     linear-gradient(72deg, transparent 48%, rgba(0, 0, 0, 0.12) 49%, rgba(0, 0, 0, 0.12) 50%, transparent 51%);
 }
 
+.game-map--satellite .game-map__container::before {
+  background-color: #0b1117;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
 .game-map__overlay {
   position: absolute;
   inset: 0;

@@ -88,21 +88,26 @@ export async function logoutUser() {
   }
 }
 
+function resolveUserDocId(email, docId = null) {
+  if (docId) return docId;
+  return email.toLowerCase().replace(/[^a-z0-9]/g, '_');
+}
+
 /**
  * Sync user profile to Firestore database
  */
 export async function syncUserProfile(userProfile) {
-  if (!userProfile?.email) return;
+  if (!userProfile?.email) return { ok: false, error: 'missing-email' };
   if (!currentUserOwnsEmail(userProfile.email)) {
     console.warn('Firestore sync blocked: authenticated user does not own this profile.');
-    return;
+    return { ok: false, error: 'ownership-mismatch' };
   }
   try {
-    const cleanEmail = userProfile.email.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const cleanEmail = resolveUserDocId(userProfile.email);
     const userRef = doc(db, "users", cleanEmail);
     const currentSnap = await getDoc(userRef);
     const currentData = currentSnap.exists() ? currentSnap.data() : {};
-    await setDoc(userRef, {
+    const payload = {
       email: userProfile.email,
       name: userProfile.name,
       town: userProfile.town,
@@ -113,7 +118,6 @@ export async function syncUserProfile(userProfile) {
       hasCompletedProfile: userProfile.hasCompletedProfile || false,
       hasCompletedOnboarding: userProfile.hasCompletedOnboarding || false,
       hideEmail: userProfile.hideEmail || false,
-      isPremium: userProfile.isPremium || false,
       customAvatar: userProfile.customAvatar || null,
       dailyGamesPlayed: userProfile.dailyGamesPlayed || { date: '', count: 0 },
       onlineWins: userProfile.onlineWins || 0,
@@ -122,9 +126,62 @@ export async function syncUserProfile(userProfile) {
       mapStyle: userProfile.mapStyle || 'dark',
       createdAt: currentData.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
-    }, { merge: true });
+    };
+    // Only initialize isPremium for brand-new documents so client syncs cannot overwrite admin changes
+    if (!currentSnap.exists()) {
+      payload.isPremium = false;
+    }
+    await setDoc(userRef, payload, { merge: true });
+    return { ok: true, id: cleanEmail };
   } catch (e) {
-    console.warn('Firestore sync note:', e.message);
+    console.warn('Firestore sync note:', e.code || '', e.message);
+    return { ok: false, error: e.code || e.message };
+  }
+}
+
+/**
+ * Ensure a newly authenticated user has a Firestore document right after login
+ * so they appear in the admin panel even before completing onboarding/setup.
+ */
+export async function ensureCloudUserDoc(userPayload) {
+  if (!userPayload?.email) return false;
+  if (!currentUserOwnsEmail(userPayload.email)) return false;
+  try {
+    const cleanEmail = resolveUserDocId(userPayload.email);
+    const userRef = doc(db, "users", cleanEmail);
+    const currentSnap = await getDoc(userRef);
+    if (currentSnap.exists()) return true;
+
+    const initialName = userPayload.name ? userPayload.name.split(' ')[0] : 'Gracz';
+    const now = new Date().toISOString();
+    await setDoc(userRef, {
+      email: userPayload.email,
+      name: initialName,
+      town: 'Legnica',
+      avatarId: '3ddd-1',
+      stats: {
+        'where-is-street': { wins: 0, losses: 0 },
+        'where-is-place': { wins: 0, losses: 0 },
+        'what-street': { wins: 0, losses: 0 },
+      },
+      challengeAttempts: {},
+      hasCompletedProfile: false,
+      hasCompletedOnboarding: false,
+      hideEmail: false,
+      isPremium: false,
+      customAvatar: null,
+      dailyGamesPlayed: { date: '', count: 0 },
+      onlineWins: 0,
+      onlineLosses: 0,
+      onlineDraws: 0,
+      mapStyle: 'dark',
+      createdAt: now,
+      updatedAt: now,
+    }, { merge: true });
+    return true;
+  } catch (e) {
+    console.warn('Firestore ensureCloudUserDoc error:', e.code || '', e.message);
+    return false;
   }
 }
 
@@ -212,6 +269,7 @@ export async function fetchAllCloudProfiles() {
       const data = docSnap.data();
       const userData = {
         ...data,
+        docId: docSnap.id,
         createdAt: data.createdAt || LEGACY_USER_CREATED_AT,
       };
       if (!data.createdAt && canBackfillCreatedAt) {
@@ -252,15 +310,15 @@ export async function fetchAdminDashboardMetrics() {
 /**
  * Delete a user profile from Firestore
  */
-export async function deleteUserProfile(email) {
-  if (!email) return false;
+export async function deleteUserProfile(email, docId = null) {
+  if (!email && !docId) return false;
   try {
     if (!currentUserOwnsEmail(email) && !(await currentUserIsAdmin())) return false;
-    const cleanEmail = email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    await deleteDoc(doc(db, "users", cleanEmail));
+    const targetDocId = resolveUserDocId(email, docId);
+    await deleteDoc(doc(db, "users", targetDocId));
     return true;
   } catch (e) {
-    console.warn('Firestore delete note:', e.message);
+    console.warn('Firestore delete note:', e.code || '', e.message);
     return false;
   }
 }
@@ -287,18 +345,18 @@ export async function updateUserAvatar(email, avatarId) {
 /**
  * Update arbitrary editable profile fields from the admin panel
  */
-export async function updateUserProfileByEmail(email, fields) {
-  if (!email || !fields || typeof fields !== 'object') return false;
+export async function updateUserProfileByEmail(email, fields, docId = null) {
+  if ((!email && !docId) || !fields || typeof fields !== 'object') return false;
   try {
     if (!(await currentUserIsAdmin())) return false;
-    const cleanEmail = email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    await setDoc(doc(db, "users", cleanEmail), {
+    const targetDocId = resolveUserDocId(email, docId);
+    await setDoc(doc(db, "users", targetDocId), {
       ...fields,
       updatedAt: new Date().toISOString()
     }, { merge: true });
     return true;
   } catch (e) {
-    console.warn('Firestore updateUserProfileByEmail error:', e.message);
+    console.warn('Firestore updateUserProfileByEmail error:', e.code || '', e.message);
     return false;
   }
 }
@@ -306,12 +364,12 @@ export async function updateUserProfileByEmail(email, fields) {
 /**
  * Reset one or all challenge attempts for a user
  */
-export async function resetUserChallengeAttempt(email, challengeId = null) {
-  if (!email) return false;
+export async function resetUserChallengeAttempt(email, challengeId = null, docId = null) {
+  if (!email && !docId) return false;
   try {
     if (!(await currentUserIsAdmin())) return false;
-    const cleanEmail = email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    const userRef = doc(db, "users", cleanEmail);
+    const targetDocId = resolveUserDocId(email, docId);
+    const userRef = doc(db, "users", targetDocId);
     if (challengeId) {
       const snap = await getDoc(userRef);
       const currentAttempts = snap.exists() ? (snap.data().challengeAttempts || {}) : {};
@@ -329,7 +387,7 @@ export async function resetUserChallengeAttempt(email, challengeId = null) {
     }
     return true;
   } catch (e) {
-    console.warn('Firestore resetUserChallengeAttempt error:', e.message);
+    console.warn('Firestore resetUserChallengeAttempt error:', e.code || '', e.message);
     return false;
   }
 }
@@ -337,18 +395,18 @@ export async function resetUserChallengeAttempt(email, challengeId = null) {
 /**
  * Update a user's Premium status in Firestore
  */
-export async function updateUserPremiumStatus(email, isPremium) {
-  if (!email) return false;
+export async function updateUserPremiumStatus(email, isPremium, docId = null) {
+  if (!email && !docId) return false;
   try {
     if (!(await currentUserIsAdmin())) return false;
-    const cleanEmail = email.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    await setDoc(doc(db, "users", cleanEmail), {
+    const targetDocId = resolveUserDocId(email, docId);
+    await setDoc(doc(db, "users", targetDocId), {
       isPremium: isPremium,
       updatedAt: new Date().toISOString()
     }, { merge: true });
     return true;
   } catch (e) {
-    console.warn('Firestore updateUserPremiumStatus error:', e.message);
+    console.warn('Firestore updateUserPremiumStatus error:', e.code || '', e.message);
     return false;
   }
 }

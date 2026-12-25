@@ -22,6 +22,12 @@ export function useAdminUsers(user, setActionStatus) {
   const loadProfiles = async () => {
     setLoading(true);
     const profiles = await fetchAllCloudProfiles();
+    if (profiles === null) {
+      setActionStatus?.({
+        type: 'error',
+        message: 'Nie udało się pobrać listy użytkowników z Firestore. Sprawdź połączenie i uprawnienia.',
+      });
+    }
     setCloudProfiles(profiles || []);
     setLoading(false);
   };
@@ -66,7 +72,8 @@ export function useAdminUsers(user, setActionStatus) {
 
   const patchActiveLocalUser = (email, fields) => {
     if (email.toLowerCase().trim() === user.email?.toLowerCase()?.trim()) {
-      user.updateProfile(fields);
+      // Avoid a redundant client sync after the admin write has already succeeded
+      user.updateProfile(fields, { syncCloud: false });
     }
   };
 
@@ -96,7 +103,7 @@ export function useAdminUsers(user, setActionStatus) {
     };
 
     setActionStatus({ type: 'info', message: `Zapisywanie profilu ${maskEmail(userDraft.email)}...` });
-    const ok = await updateUserProfileByEmail(userDraft.email, fields);
+    const ok = await updateUserProfileByEmail(userDraft.email, fields, editingUser?.docId || null);
     if (ok) {
       patchActiveLocalUser(userDraft.email, fields);
       await loadProfiles();
@@ -110,7 +117,7 @@ export function useAdminUsers(user, setActionStatus) {
   const handleResetUserChallenge = async () => {
     if (!userDraft?.email) return;
     const challengeId = resetChallengeId.trim();
-    const ok = await resetUserChallengeAttempt(userDraft.email, challengeId || null);
+    const ok = await resetUserChallengeAttempt(userDraft.email, challengeId || null, editingUser?.docId || null);
     if (ok) {
       const nextAttempts = challengeId
         ? Object.fromEntries(Object.entries(userDraft.challengeAttempts || {}).filter(([id]) => id !== challengeId))
@@ -135,7 +142,8 @@ export function useAdminUsers(user, setActionStatus) {
     setActionStatus({ type: 'info', message: `Usuwanie konta ${target}...` });
 
     try {
-      await user.deleteUserAccount(target);
+      const targetUser = allUsers.find(u => u.email?.toLowerCase()?.trim() === target.toLowerCase().trim());
+      await user.deleteUserAccount(target, targetUser?.docId || null);
       await loadProfiles();
       closeUserEditor();
       setActionStatus({ type: 'success', message: `Konto ${target} zostało pomyślnie usunięte.` });
@@ -148,12 +156,13 @@ export function useAdminUsers(user, setActionStatus) {
   const handleTogglePremium = async (email, currentPremium) => {
     setActionStatus({ type: 'info', message: `Zapisywanie statusu Premium dla ${maskEmail(email)}...` });
     try {
-      const success = await updateUserPremiumStatus(email, !currentPremium);
+      const targetUser = allUsers.find(u => u.email?.toLowerCase()?.trim() === email.toLowerCase().trim());
+      const success = await updateUserPremiumStatus(email, !currentPremium, targetUser?.docId || null);
       if (success) {
         setActionStatus({ type: 'success', message: `Pomyślnie zmieniono status Premium dla ${maskEmail(email)}!` });
 
         if (email.toLowerCase().trim() === user.email?.toLowerCase()?.trim()) {
-          user.updateProfile({ isPremium: !currentPremium });
+          user.updateProfile({ isPremium: !currentPremium }, { syncCloud: false });
         }
 
         await loadProfiles();
@@ -173,6 +182,7 @@ export function useAdminUsers(user, setActionStatus) {
       if (p.email || p.name) {
         const key = (p.email || p.name).toLowerCase().trim();
         profileMap[key] = {
+          docId: p.docId || null,
           email: p.email || 'Brak emaila',
           name: p.name || 'Użytkownik Spotastreet',
           town: p.town || 'Legnica',
@@ -196,24 +206,26 @@ export function useAdminUsers(user, setActionStatus) {
     Object.values(user.savedProfiles || {}).forEach(p => {
       if (p.email || p.name) {
         const key = (p.email || p.name).toLowerCase().trim();
+        const cloudEntry = profileMap[key];
         profileMap[key] = {
-          ...(profileMap[key] || {}),
-          email: p.email || profileMap[key]?.email || 'Brak emaila',
-          name: p.name || profileMap[key]?.name || 'Użytkownik Spotastreet',
-          town: p.town || profileMap[key]?.town || 'Legnica',
-          avatarId: p.avatarId || profileMap[key]?.avatarId || '3ddd-1',
-          customAvatar: p.customAvatar || profileMap[key]?.customAvatar || null,
-          car: p.car || profileMap[key]?.car,
-          stats: p.stats || profileMap[key]?.stats || {},
-          challengeAttempts: p.challengeAttempts || profileMap[key]?.challengeAttempts || {},
-          hideEmail: !!p.hideEmail || !!profileMap[key]?.hideEmail,
-          onlineWins: p.onlineWins || profileMap[key]?.onlineWins || 0,
-          onlineLosses: p.onlineLosses || profileMap[key]?.onlineLosses || 0,
-          onlineDraws: p.onlineDraws || profileMap[key]?.onlineDraws || 0,
-          createdAt: p.createdAt || profileMap[key]?.createdAt || null,
-          updatedAt: p.updatedAt || profileMap[key]?.updatedAt || null,
-          source: profileMap[key] ? 'Chmura + Lokalnie' : 'Lokalnie',
-          isPremium: !!p.isPremium || !!profileMap[key]?.isPremium
+          ...(cloudEntry || {}),
+          docId: cloudEntry?.docId || null,
+          email: p.email || cloudEntry?.email || 'Brak emaila',
+          name: p.name || cloudEntry?.name || 'Użytkownik Spotastreet',
+          town: p.town || cloudEntry?.town || 'Legnica',
+          avatarId: p.avatarId || cloudEntry?.avatarId || '3ddd-1',
+          customAvatar: p.customAvatar || cloudEntry?.customAvatar || null,
+          car: p.car || cloudEntry?.car,
+          stats: p.stats || cloudEntry?.stats || {},
+          challengeAttempts: p.challengeAttempts || cloudEntry?.challengeAttempts || {},
+          hideEmail: cloudEntry ? !!cloudEntry.hideEmail : !!p.hideEmail,
+          onlineWins: p.onlineWins || cloudEntry?.onlineWins || 0,
+          onlineLosses: p.onlineLosses || cloudEntry?.onlineLosses || 0,
+          onlineDraws: p.onlineDraws || cloudEntry?.onlineDraws || 0,
+          createdAt: cloudEntry?.createdAt || p.createdAt || null,
+          updatedAt: cloudEntry?.updatedAt || p.updatedAt || null,
+          source: cloudEntry ? 'Chmura + Lokalnie' : 'Lokalnie',
+          isPremium: cloudEntry ? !!cloudEntry.isPremium : !!p.isPremium
         };
       }
     });
@@ -222,6 +234,7 @@ export function useAdminUsers(user, setActionStatus) {
       const key = user.email.toLowerCase().trim();
       if (!profileMap[key]) {
         profileMap[key] = {
+          docId: null,
           email: user.email,
           name: user.name || 'Aktywny Użytkownik',
           town: user.town || 'Legnica',
@@ -258,6 +271,8 @@ export function useAdminUsers(user, setActionStatus) {
     user.onlineWins,
     user.onlineLosses,
     user.onlineDraws,
+    user.isPremium,
+    user.createdAt,
   ]);
 
   const filteredUsers = useMemo(() => {

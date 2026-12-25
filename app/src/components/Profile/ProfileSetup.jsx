@@ -26,14 +26,14 @@ export function ProfileSetup({ onComplete }) {
   const selectedBrand = CAR_BRANDS.find(b => b.id === brandId) || CAR_BRANDS[0];
   const selectedColor = CAR_COLORS.find(c => c.id === colorId) || CAR_COLORS[0];
   
-  const handleFinish = () => {
+  const handleFinish = async () => {
     user.updateProfile({
       name: name || 'Gracz',
       town: town || 'Legnica',
       avatarId,
       hideEmail,
       customAvatar,
-    });
+    }, { syncCloud: false });
 
     user.updateCar({
       brandId,
@@ -42,9 +42,9 @@ export function ProfileSetup({ onComplete }) {
       colorId,
       colorHex: selectedColor.hex,
       svg: selectedBrand.svg,
-    });
+    }, { syncCloud: false });
 
-    user.completeProfileSetup();
+    await user.completeProfileSetup();
     onComplete?.();
   };
 

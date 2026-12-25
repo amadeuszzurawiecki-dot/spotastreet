@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import useUserProfile from './hooks/useUserProfile';
-import { fetchUserProfile } from './config/firebase';
+import { ensureCloudUserDoc, fetchUserProfile } from './config/firebase';
 import useTheme from './hooks/useTheme';
 import Welcome from './pages/Welcome';
 import ProfileSetup from './components/Profile/ProfileSetup';
@@ -126,23 +126,11 @@ function App() {
       try {
         const cloudProfile = await fetchUserProfile(user.email);
         if (!cancelled && cloudProfile) {
-          user.updateProfile({
-            name: cloudProfile.name || user.name,
-            town: cloudProfile.town || user.town,
-            avatarId: cloudProfile.avatarId || user.avatarId,
-            car: cloudProfile.car || user.car,
-            stats: cloudProfile.stats || user.stats,
-            challengeAttempts: cloudProfile.challengeAttempts || user.challengeAttempts,
-            hasCompletedProfile: cloudProfile.hasCompletedProfile || false,
-            hasCompletedOnboarding: cloudProfile.hasCompletedOnboarding || false,
-            hideEmail: cloudProfile.hideEmail || false,
-            isPremium: cloudProfile.isPremium || false,
-            customAvatar: cloudProfile.customAvatar || null,
-            dailyGamesPlayed: cloudProfile.dailyGamesPlayed || { date: '', count: 0 },
-            onlineWins: cloudProfile.onlineWins || 0,
-            onlineLosses: cloudProfile.onlineLosses || 0,
-            onlineDraws: cloudProfile.onlineDraws || 0,
-            mapStyle: cloudProfile.mapStyle || user.mapStyle || 'dark'
+          user.hydrateProfileFromCloud(cloudProfile);
+        } else if (!cancelled) {
+          await ensureCloudUserDoc(user.googleUser || {
+            email: user.email,
+            name: user.name,
           });
         }
       } catch (e) {

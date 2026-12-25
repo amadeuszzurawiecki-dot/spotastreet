@@ -46,6 +46,34 @@ export const MAP_STYLES = [
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
     subdomains: 'abcd',
   },
+  {
+    id: 'satellite',
+    name: 'Satelitarna',
+    description: 'Zdjęcia satelitarne bez nazw ulic',
+    style: {
+      version: 8,
+      sources: {
+        satellite: {
+          type: 'raster',
+          tiles: [
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          ],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: 'Tiles &copy; Esri',
+        },
+      },
+      layers: [
+        {
+          id: 'satellite-tiles',
+          type: 'raster',
+          source: 'satellite',
+          minzoom: 0,
+          maxzoom: 22,
+        },
+      ],
+    },
+  },
 ];
 
 export function getMapStyle(styleId) {

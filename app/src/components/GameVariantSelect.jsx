@@ -10,6 +10,50 @@ function GameVariantSelect({ gameTitle, gameIcon, onSelectVariant, onBack }) {
   const [selectedMainOption, setSelectedMainOption] = useState(null); // null | 'training' | 'ai'
   const [rounds, setRounds] = useState(10);
   const [timeLimit, setTimeLimit] = useState(15);
+  const isSatellite = user.mapStyle === 'satellite';
+
+  const handleSelectMapStyle = (nextStyle) => {
+    if (nextStyle === (isSatellite ? 'satellite' : 'classic')) return;
+    user.updateProfile({ mapStyle: nextStyle === 'satellite' ? 'satellite' : 'mono-dark' });
+  };
+
+  const renderMapStylePicker = (compact = false) => (
+    <div className={`map-style-picker ${compact ? 'map-style-picker--compact' : ''}`}>
+      <span className="map-style-picker__label">Widok mapy</span>
+      <div className="map-style-picker__options" role="radiogroup" aria-label="Widok mapy">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!isSatellite}
+          className={`map-style-picker__btn ${!isSatellite ? 'map-style-picker__btn--active' : ''}`}
+          onClick={() => handleSelectMapStyle('classic')}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+            <line x1="9" y1="3" x2="9" y2="18" />
+            <line x1="15" y1="6" x2="15" y2="21" />
+          </svg>
+          Klasyczna
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={isSatellite}
+          className={`map-style-picker__btn ${isSatellite ? 'map-style-picker__btn--active' : ''}`}
+          onClick={() => handleSelectMapStyle('satellite')}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3.6 9h16.8" />
+            <path d="M3.6 15h16.8" />
+            <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+            <path d="M12 3a13.5 13.5 0 0 0 0 18" />
+          </svg>
+          Satelitarna
+        </button>
+      </div>
+    </div>
+  );
 
   const modeInfo = {
     pin: {
@@ -109,6 +153,8 @@ function GameVariantSelect({ gameTitle, gameIcon, onSelectVariant, onBack }) {
             </div>
           </div>
 
+          {renderMapStylePicker(true)}
+
         <button type="button" className="btn-primary start-btn" onClick={handleStartTraining} style={{ marginTop: '30px', width: '100%' }}>
           Uruchom trening
         </button>
@@ -176,6 +222,8 @@ function GameVariantSelect({ gameTitle, gameIcon, onSelectVariant, onBack }) {
             {!user.isPremium && <div className="variant-card__lock-badge">PREMIUM</div>}
           </button>
         </div>
+
+        {renderMapStylePicker(false)}
       </header>
 
       <button type="button" className="btn-secondary back-btn-variant" onClick={onBack}>

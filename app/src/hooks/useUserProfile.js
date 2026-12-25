@@ -267,7 +267,49 @@ const useUserProfile = create(
         });
       },
 
-      completeProfileSetup: () => {
+      hydrateProfileFromCloud: (cloudProfile) => {
+        if (!cloudProfile) return;
+        set((state) => {
+          const hydrated = {
+            name: cloudProfile.name || state.name,
+            town: cloudProfile.town || state.town,
+            avatarId: cloudProfile.avatarId || state.avatarId,
+            car: cloudProfile.car || state.car,
+            stats: cloudProfile.stats || state.stats,
+            challengeAttempts: cloudProfile.challengeAttempts || state.challengeAttempts,
+            hasCompletedProfile: cloudProfile.hasCompletedProfile || false,
+            hasCompletedOnboarding: cloudProfile.hasCompletedOnboarding || false,
+            hideEmail: cloudProfile.hideEmail || false,
+            isPremium: cloudProfile.isPremium === true,
+            customAvatar: cloudProfile.customAvatar || null,
+            dailyGamesPlayed: cloudProfile.dailyGamesPlayed || { date: '', count: 0 },
+            onlineWins: cloudProfile.onlineWins || 0,
+            onlineLosses: cloudProfile.onlineLosses || 0,
+            onlineDraws: cloudProfile.onlineDraws || 0,
+            mapStyle: cloudProfile.mapStyle || state.mapStyle || DEFAULT_MAP_STYLE_ID,
+            createdAt: cloudProfile.createdAt || state.createdAt || null,
+          };
+          const emailKey = state.email?.toLowerCase()?.trim() || state.googleUser?.sub;
+          const nextSavedProfiles = emailKey && hydrated.hasCompletedProfile
+            ? {
+                ...state.savedProfiles,
+                [emailKey]: {
+                  ...state.savedProfiles[emailKey],
+                  email: state.email,
+                  ...hydrated,
+                },
+              }
+            : state.savedProfiles;
+
+          return {
+            ...state,
+            ...hydrated,
+            savedProfiles: nextSavedProfiles,
+          };
+        });
+      },
+
+      completeProfileSetup: async () => {
         const { googleUser, email, name, town, avatarId, car, stats, challengeAttempts, savedProfiles, hasCompletedOnboarding, hideEmail, isPremium, customAvatar, dailyGamesPlayed, onlineWins, onlineLosses, onlineDraws, mapStyle } = get();
         const emailKey = email?.toLowerCase()?.trim() || googleUser?.sub;
 
@@ -299,12 +341,13 @@ const useUserProfile = create(
           },
         });
 
-        syncUserProfile(get());
+        return await syncUserProfile(get());
       },
 
       completeOnboarding: () => {
-        const { googleUser, email, savedProfiles } = get();
+        const { googleUser, email } = get();
         const emailKey = email?.toLowerCase()?.trim() || googleUser?.sub;
+        let profileToSync = null;
 
         set((state) => {
           const newState = {
@@ -322,9 +365,13 @@ const useUserProfile = create(
             };
           }
 
-          syncUserProfile(newState);
+          profileToSync = newState;
           return newState;
         });
+
+        if (profileToSync) {
+          syncUserProfile(profileToSync);
+        }
       },
 
       incrementDailyGameCount: () => {
@@ -344,7 +391,9 @@ const useUserProfile = create(
         return true;
       },
 
-      updateProfile: (updatedFields) => {
+      updateProfile: (updatedFields, { syncCloud = true } = {}) => {
+        let profileToSync = null;
+
         set((state) => {
           const newState = { ...state, ...updatedFields };
           const emailKey = newState.email?.toLowerCase()?.trim() || newState.googleUser?.sub;
@@ -357,12 +406,18 @@ const useUserProfile = create(
               },
             };
           }
-          syncUserProfile(newState);
+          profileToSync = newState;
           return newState;
         });
+
+        if (syncCloud && profileToSync) {
+          syncUserProfile(profileToSync);
+        }
       },
 
       recordOnlineMatchResult: (result) => {
+        let profileToSync = null;
+
         set((state) => {
           let wins = state.onlineWins || 0;
           let losses = state.onlineLosses || 0;
@@ -391,12 +446,18 @@ const useUserProfile = create(
               },
             };
           }
-          syncUserProfile(newState);
+          profileToSync = newState;
           return newState;
         });
+
+        if (profileToSync) {
+          syncUserProfile(profileToSync);
+        }
       },
 
-      updateCar: (carFields) => {
+      updateCar: (carFields, { syncCloud = true } = {}) => {
+        let profileToSync = null;
+
         set((state) => {
           const newCar = { ...state.car, ...carFields };
           const newState = { ...state, car: newCar };
@@ -410,9 +471,13 @@ const useUserProfile = create(
               },
             };
           }
-          syncUserProfile(newState);
+          profileToSync = newState;
           return newState;
         });
+
+        if (syncCloud && profileToSync) {
+          syncUserProfile(profileToSync);
+        }
       },
 
       recordGameResult: (gameModeId, won) => {
@@ -488,17 +553,17 @@ const useUserProfile = create(
         }
       },
 
-      deleteUserAccount: async (targetEmail) => {
-        if (!targetEmail) return;
-        const emailKey = targetEmail.toLowerCase().trim();
+      deleteUserAccount: async (targetEmail, docId = null) => {
+        if (!targetEmail && !docId) return;
+        const emailKey = targetEmail ? targetEmail.toLowerCase().trim() : '';
         
         set((state) => {
           const newSaved = { ...state.savedProfiles };
-          delete newSaved[emailKey];
+          if (emailKey) delete newSaved[emailKey];
 
           // If current user deleted themselves, logout
           const currentEmail = state.email?.toLowerCase()?.trim();
-          if (currentEmail === emailKey) {
+          if (emailKey && currentEmail === emailKey) {
             logoutUser();
             return {
               savedProfiles: newSaved,
@@ -513,7 +578,7 @@ const useUserProfile = create(
           return { savedProfiles: newSaved };
         });
 
-        await deleteUserProfile(targetEmail);
+        await deleteUserProfile(targetEmail, docId);
       },
     }),
     {

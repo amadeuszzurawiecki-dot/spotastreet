@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LEGNICA_CENTER } from '../../utils/geo';
 import { getMapStyle } from '../../config/mapStyles';
 import useTheme from '../../hooks/useTheme';
+import useUserProfile from '../../hooks/useUserProfile';
 import './GameMap.css';
 
 const MAPLIBRE_SCRIPT_URL = 'https://unpkg.com/maplibre-gl@5.9.0/dist/maplibre-gl.js';
@@ -178,11 +179,19 @@ function GameMap({
   const disabledRef = useRef(disabled);
   const onMapClickRef = useRef(onMapClick);
   const updateOverlayPointsRef = useRef(null);
+  const loadedStyleIdRef = useRef('');
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
   const [overlayPoints, setOverlayPoints] = useState({});
   const { theme } = useTheme();
-  const mapStyle = getMapStyle(theme === 'light' ? 'mono-light' : 'mono-dark');
+  const userMapStyle = useUserProfile((state) => state.mapStyle);
+  const mapStyle = userMapStyle === 'satellite'
+    ? getMapStyle('satellite')
+    : getMapStyle(theme === 'light' ? 'mono-light' : 'mono-dark');
+  const mapStyleSource = mapStyle.style || mapStyle.url;
+  const isSatelliteMap = mapStyle.id === 'satellite';
+  const mapStyleRef = useRef({ id: mapStyle.id, source: mapStyleSource, isSatellite: isSatelliteMap });
+  mapStyleRef.current = { id: mapStyle.id, source: mapStyleSource, isSatellite: isSatelliteMap };
 
   useEffect(() => {
     disabledRef.current = disabled;
@@ -229,9 +238,12 @@ function GameMap({
       .then((maplibregl) => {
         if (cancelled || !containerRef.current) return;
 
+        const initialStyle = mapStyleRef.current;
+        loadedStyleIdRef.current = initialStyle.id;
+
         map = new maplibregl.Map({
           container: containerRef.current,
-          style: mapStyle.url,
+          style: initialStyle.source,
           center: toLngLat(LEGNICA_CENTER),
           zoom: 13,
           attributionControl: false,
@@ -250,13 +262,17 @@ function GameMap({
         }
 
         map.on('load', () => {
-          applyGeoapifyOverrides(map);
+          if (!mapStyleRef.current.isSatellite) {
+            applyGeoapifyOverrides(map);
+          }
           setMapReady(true);
           updateOverlayPointsRef.current?.();
         });
 
         map.on('styledata', () => {
-          applyGeoapifyOverrides(map);
+          if (!mapStyleRef.current.isSatellite) {
+            applyGeoapifyOverrides(map);
+          }
         });
 
         map.on('move', updateOverlayPoints);
@@ -270,12 +286,13 @@ function GameMap({
       })
       .catch((error) => {
         console.error('MapLibre load error:', error);
-        setMapError('Nie udało się załadować mapy Geoapify.');
+        setMapError('Nie udało się załadować mapy.');
       });
 
     return () => {
       cancelled = true;
       setMapReady(false);
+      loadedStyleIdRef.current = '';
       if (map) {
         map.remove();
       }
@@ -287,15 +304,18 @@ function GameMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || loadedStyleIdRef.current === mapStyle.id) return;
+    loadedStyleIdRef.current = mapStyle.id;
     setMapReady(false);
-    map.setStyle(mapStyle.url);
+    map.setStyle(mapStyleSource);
     map.once('style.load', () => {
-      applyGeoapifyOverrides(map);
+      if (!mapStyleRef.current.isSatellite) {
+        applyGeoapifyOverrides(map);
+      }
       setMapReady(true);
       updateOverlayPointsRef.current?.();
     });
-  }, [mapStyle.url]);
+  }, [mapStyle.id, mapStyleSource]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -415,6 +435,7 @@ function GameMap({
     updateOverlayPoints();
   }, [
     mapReady,
+    mapStyle.id,
     summaryRounds,
     showStreet,
     streetSegments,
